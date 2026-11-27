@@ -62,3 +62,9 @@ A complete 64gb dump of the sd card can be found online, or you can dump just th
 2. run `lsblk` and identify the device path of the microSD card.
 3. run `sudo dd if=/dev/sdX of=sdcard.img bs=1M count=128 status=progress` where `/dev/sdX` is your microSD card.
 4. `sdcard.img` now contains everything you need. Copy that to the `image/` folder.
+
+## GA36-OS GitHub Actions pipeline
+
+The workflow in .github/workflows/build.yml runs independent kernel and rootfs jobs, then rebuilds Kennel against the actual target rootfs and assembles four base images. The rootfs explicitly uses glibc and includes SDL3, SDL3_ttf, ALSA and zlib. Buildroot downloads and ccache are persisted between CI runs.
+
+Pushing to main runs validation. Pushing a tag matching base-v* publishes a **pre-release of base images only**. These assets are named *_NOT_FLASHABLE_*.img.xz deliberately: the first 128 MiB vendor boot region is not included. Use the official GoodLuckOS Firmware Builder and a matching original stock-card image to merge the board's boot data before flashing.

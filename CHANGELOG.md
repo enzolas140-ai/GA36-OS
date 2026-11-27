@@ -1,3 +1,9 @@
+## GA36-OS development
+- Added Kennel v1.2.0 as the primary launcher with Puppy fallback.
+- Added CI for four GA36-MB kernel and base-image variants.
+- CI rebuilds Kennel against the actual target rootfs and checks dynamic symbols.
+- Base images do not include vendor boot data and are not directly flashable.
+
 ## [UNRELEASED]
 ### Added
 - USB networking: SSH, SCP and SFTP over the USB cable, switched on with `usb-mode.sh network`

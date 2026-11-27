@@ -1,0 +1,3 @@
+[submodule "third_party/kennel"]
+	path = third_party/kennel
+	url = https://github.com/rincewindcz/kennel.git

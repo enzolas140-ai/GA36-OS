@@ -1,0 +1,190 @@
+name: GA36-OS CI
+on:
+  push:
+    tags: ["base-v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ga36-os-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  kernel:
+    name: Build GA36-MB kernel variants
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout source and Kennel
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build four kernel and DTB variants
+        working-directory: kernel
+        run: |
+          mkdir -p out
+          docker buildx build --progress=plain --output type=local,dest=./out .
+          test -s out/android_boot_a23_panel1.img
+          test -s out/android_boot_a23_panel2.img
+          test -s out/android_boot_a33_panel1.img
+          test -s out/android_boot_a33_panel2.img
+      - name: Pack kernel artifacts
+        run: tar -czf kernel-artifacts.tar.gz -C kernel/out .
+      - name: Upload kernel artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ga36-kernel
+          path: kernel-artifacts.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+  rootfs:
+    name: Build Buildroot root filesystem
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - name: Checkout source and Kennel
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Cache Buildroot downloads
+        uses: actions/cache@v4
+        with:
+          path: rootfs/dl
+          key: buildroot-dl-${{ runner.os }}-${{ hashFiles('rootfs/configs/goodluck_defconfig', 'rootfs/package/**/*.mk', 'rootfs/package/**/Config.in') }}
+          restore-keys: |
+            buildroot-dl-${{ runner.os }}-
+      - name: Cache compiler objects
+        uses: actions/cache@v4
+        with:
+          path: rootfs/ccache
+          key: buildroot-ccache-${{ runner.os }}-${{ hashFiles('rootfs/configs/goodluck_defconfig', 'rootfs/package/**/*.mk', 'rootfs/package/**/Config.in') }}
+          restore-keys: |
+            buildroot-ccache-${{ runner.os }}-
+      - name: Build rootfs with Buildroot
+        working-directory: rootfs
+        run: |
+          mkdir -p dl ccache out
+          docker compose run --build --rm -T goodluck-builder bash -lc '
+            set -e
+            /src/scripts/configure.sh
+            /src/scripts/build.sh -j"$(nproc)"
+          '
+          test -s out/images/rootfs.tar
+      - name: Pack rootfs
+        run: tar -czf rootfs-artifacts.tar.gz -C rootfs/out/images rootfs.tar
+      - name: Upload rootfs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ga36-rootfs
+          path: rootfs-artifacts.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+  image:
+    name: Integrate Kennel and assemble base images
+    needs: [kernel, rootfs]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout source and Kennel
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Download kernel artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ga36-kernel
+          path: incoming
+      - name: Download rootfs artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ga36-rootfs
+          path: incoming
+      - name: Restore build outputs
+        run: |
+          mkdir -p kernel/out rootfs/out/images
+          tar -xzf incoming/kernel-artifacts.tar.gz -C kernel/out
+          tar -xzf incoming/rootfs-artifacts.tar.gz -C rootfs/out/images
+          test -s rootfs/out/images/rootfs.tar
+      - name: Install Kennel cross-build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build clang lld llvm curl xz-utils binutils
+      - name: Build Kennel against the actual GA36 rootfs
+        run: |
+          mkdir -p rootfs/validate
+          tar -xf rootfs/out/images/rootfs.tar -C rootfs/validate
+          GLOS_ROOT="$GITHUB_WORKSPACE/rootfs/validate" third_party/kennel/scripts/build.sh armhf
+          for app in kennel kennel-read kennel-term kennel-calc kennel-edit kennel-music; do
+            install -m 0755 "third_party/kennel/build/armhf/$app" "home/overlay/ports/kennel/$app"
+          done
+      - name: Verify Kennel launcher and menu entries
+        run: |
+          test -x home/overlay/ports/kennel/kennel
+          test -f home/overlay/ports/kennel/platforms/goodluckos.ini
+          test -f home/overlay/ports/kennel/LICENSE
+          test -f home/overlay/.local/share/applications/kennel.puppy
+          grep -q 'ports/kennel/kennel' home/overlay/.local/launcher.sh
+          grep -q '/usr/bin/puppy' home/overlay/.local/launcher.sh
+      - name: Build HOME overlay
+        working-directory: home
+        run: bash build.sh
+      - name: Assemble four GA36-MB base images
+        working-directory: image
+        run: |
+          bash build.sh
+          test -s out/goodluck_base_a23_panel1.img
+          test -s out/goodluck_base_a23_panel2.img
+          test -s out/goodluck_base_a33_panel1.img
+          test -s out/goodluck_base_a33_panel2.img
+      - name: Package images and checksums
+        run: |
+          mkdir -p dist
+          for variant in a23_panel1 a23_panel2 a33_panel1 a33_panel2; do
+            name="GA36-OS_BASE_NOT_FLASHABLE_$variant.img"
+            cp "image/out/goodluck_base_$variant.img" "dist/$name"
+            xz -T0 -6 "dist/$name"
+          done
+          cat > dist/RELEASE_NOTES.md <<'NOTES'
+          # GA36-OS base images — NOT READY TO FLASH
+
+          These are build outputs for the four GA36-MB combinations (A23/A33 × panel 1/2).
+          The first 128 MiB vendor boot region is intentionally not included. They are not
+          standalone bootable images and must not be written directly to an SD card.
+
+          To prepare a bootable image, use the official GoodLuckOS Firmware Builder with the
+          original stock-card image from the same device (at least its first 128 MiB), select
+          the matching A23 or A33 base and panel variant, and let the builder combine them:
+          https://codezombie.github.io/goodluckOS/download.html
+
+          Never use an A23 image on A33 hardware or vice versa. Test with a spare microSD card.
+          Kennel is built from the pinned v1.2.0 source against this build's actual rootfs;
+          the build fails if its required symbols cannot be resolved.
+          NOTES
+          (cd dist && sha256sum *.img.xz > SHA256SUMS.txt)
+      - name: Upload CI image artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ga36-os-base-images-not-flashable
+          path: |
+            dist/*.img.xz
+            dist/SHA256SUMS.txt
+            dist/RELEASE_NOTES.md
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish clearly marked base-image prerelease
+        if: startsWith(github.ref, 'refs/tags/base-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: GA36-OS ${{ github.ref_name }} — base images (not flashable)
+          body_path: dist/RELEASE_NOTES.md
+          prerelease: true
+          files: |
+            dist/*.img.xz
+            dist/SHA256SUMS.txt
