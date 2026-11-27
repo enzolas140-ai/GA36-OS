@@ -1,4 +1,4 @@
-# GA36-OS
+﻿# GA36-OS
 
 Custom firmware for handhelds built on the **GA36-MB** board, based on [goodluckOS](https://github.com/CodeZombie/goodluckOS), with **Kennel** as the primary launcher.
 
@@ -37,7 +37,7 @@ The GitHub Actions workflow builds:
 3. Kennel against that root filesystem, checking its dynamic symbols.
 4. The HOME overlay and four base disk images.
 
-Pushes to main run CI. Tags matching base-v* publish a **pre-release of base images**, explicitly marked as not flashable.
+Run a build manually from the Actions tab with workflow_dispatch. Tags matching base-v* run CI and publish a **pre-release of base images** after all jobs pass; these assets are explicitly marked as not flashable.
 
 ## Important: preparing a bootable SD image
 
@@ -54,3 +54,4 @@ Use a spare microSD card. Keep the original card untouched.
 - Third-party libraries, themes, icons and fonts retain their original licenses.
 
 This project preserves upstream license and copyright notices. It does not redistribute proprietary vendor boot data.
+

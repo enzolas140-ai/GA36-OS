@@ -1,4 +1,4 @@
-# goodluckOS
+﻿# goodluckOS
 A modern, performance-optimized operating system for Allwinner A23/A33-based handheld emulator consoles.
 
 ## Builidng
@@ -67,4 +67,5 @@ A complete 64gb dump of the sd card can be found online, or you can dump just th
 
 The workflow in .github/workflows/build.yml runs independent kernel and rootfs jobs, then rebuilds Kennel against the actual target rootfs and assembles four base images. The rootfs explicitly uses glibc and includes SDL3, SDL3_ttf, ALSA and zlib. Buildroot downloads and ccache are persisted between CI runs.
 
-Pushing to main runs validation. Pushing a tag matching base-v* publishes a **pre-release of base images only**. These assets are named *_NOT_FLASHABLE_*.img.xz deliberately: the first 128 MiB vendor boot region is not included. Use the official GoodLuckOS Firmware Builder and a matching original stock-card image to merge the board's boot data before flashing.
+Run validation manually from the Actions tab with workflow_dispatch. Pushing a tag matching base-v* runs the full build and publishes a **pre-release of base images only** after successful completion. These assets are named *_NOT_FLASHABLE_*.img.xz deliberately: the first 128 MiB vendor boot region is not included. Use the official GoodLuckOS Firmware Builder and a matching original stock-card image to merge the board's boot data before flashing.
+
